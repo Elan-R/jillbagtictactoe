@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Tic-Tac-Toe — Player</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <style>
+    :root {
+      --bg: #020617;        /* slate-950 */
+      --panel: #0b1222;
+      --muted: #94a3b8;
+      --text: #e5e7eb;
+      --x: #60a5fa;
+      --o: #f472b6;
+      --accent: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    html, body { margin:0; padding:0; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; }
+    .wrap { min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; }
+    header { padding: 16px; background: linear-gradient(180deg, #0b1222, transparent); }
+    h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
+    main { padding: 16px; display: grid; gap: 14px; align-content: start; }
+    .card {
+      background: #0b1222; border: 1px solid #1f2937; border-radius: 16px; padding: 14px;
+    }
+    .muted { color: var(--muted); }
+    .row { display: grid; gap: 8px; grid-template-columns: 1fr auto; }
+    input[type="text"] {
+      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #334155; background: #0a1020; color: var(--text); font-size: 18px; letter-spacing: 2px; text-transform: uppercase;
+    }
+    button {
+      padding: 12px 16px; border-radius: 12px; border: 1px solid #334155; background: #0a1226; color: var(--text); font-size: 16px;
+    }
+    .board { margin-top: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .cell {
+      aspect-ratio: 1/1; border-radius: 16px; border: 1px solid #1f2937; background: #0a1020;
+      display: grid; place-items: center; font-size: 14vw; font-weight: 800; letter-spacing: 2px; user-select: none;
+    }
+    .cell.x { color: var(--x); }
+    .cell.o { color: var(--o); }
+    .cell.enabled { outline: 2px dashed #334155; }
+    .status { padding: 10px 12px; border-radius: 12px; background: #0a1020; border: 1px solid #334155; font-size: 14px; }
+    .good { color: var(--accent); }
+    .bad { color: var(--danger); }
+    footer { padding: 8px 16px; color: var(--muted); font-size: 12px; text-align: center; }
+    @media (min-width: 520px) { .cell { font-size: 72px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Tic-Tac-Toe Player</h1>
+    </header>
+
+    <main>
+      <!-- Join panel -->
+      <div id="join" class="card">
+        <div class="muted" style="margin-bottom:8px;">Enter room code</div>
+        <div class="row">
+          <input id="roomInput" type="text" minlength="6" maxlength="6" placeholder="ABCDEF" autocomplete="off" inputmode="latin-prose" />
+          <button id="joinBtn">Join</button>
+        </div>
+        <div id="joinStatus" class="muted" style="margin-top:8px;">Waiting to join…</div>
+      </div>
+
+      <!-- Game panel -->
+      <div id="game" class="card" style="display:none;">
+        <div id="you" class="muted">You are: —</div>
+        <div id="turn" class="status" style="margin-top:8px;">Waiting for game to start…</div>
+        <div id="board" class="board" aria-label="Board" style="margin-top:8px;"></div>
+      </div>
+    </main>
+
+    <footer>Tip: Leave this page open; it reconnects if signal drops.</footer>
+  </div>
+
+  <script type="module">
+    import { JillBagPlayer } from 'https://elan-r.github.io/JillBag/jillBag.js';
+
+    const $ = (sel) => document.querySelector(sel);
+    const joinPanel = $('#join');
+    const roomInput = $('#roomInput');
+    const joinBtn = $('#joinBtn');
+    const joinStatus = $('#joinStatus');
+
+    const gamePanel = $('#game');
+    const youEl = $('#you');
+    const turnEl = $('#turn');
+    const boardEl = $('#board');
+
+    const LINES = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    class TicTacToePlayer extends JillBagPlayer {
+      constructor(hostCode) {
+        super(hostCode);
+        // client state (derived from host messages)
+        this.me = null;            // my playerId (from host 'start' message)
+        this.symbol = null;        // 'X' | 'O'
+        this.players = [];
+        this.symbols = {};         // { playerId: 'X'|'O' }
+        this.board = Array(9).fill(null);
+        this.turn = null;          // playerId
+        this.ended = false;
+
+        // build board UI
+        boardEl.innerHTML = '';
+        for (let i = 0; i < 9; i++) {
+          const cell = document.createElement('button');
+          cell.className = 'cell';
+          cell.dataset.idx = i;
+          cell.disabled = true;
+          cell.addEventListener('click', () => this.tryMove(i));
+          boardEl.appendChild(cell);
+        }
+      }
+
+      // --- JillBag hooks
+      handlePeerReady(myId) {
+        joinStatus.textContent = 'Connected to signaling…';
+      }
+
+      handleOpen() {
+        joinStatus.textContent = 'Connected to host. Waiting for game to start…';
+      }
+
+      handleData(msg) {
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'reject') {
+          joinStatus.textContent = `Unable to join: ${msg.reason || 'unknown'}`;
+          return;
+        }
+        if (msg.type === 'abort') {
+          this.ended = true;
+          turnEl.textContent = 'Other player left. Waiting for a new game…';
+          turnEl.className = 'status';
+          this.disableAll();
+          return;
+        }
+        if (msg.type === 'end') {
+          this.ended = true;
+          turnEl.textContent = 'Game ended by host.';
+          turnEl.className = 'status';
+          this.disableAll();
+          return;
+        }
+
+        if (msg.type === 'start' || msg.type === 'state') {
+          if (msg.type === 'start') {
+            // initial seat assignment
+            this.me = msg.you;
+            this.symbol = msg.symbol;
+            youEl.innerHTML = `You are: <strong style="color:${this.symbol==='X'?'var(--x)':'var(--o)'}">${this.symbol}</strong>`;
+            joinPanel.style.display = 'none';
+            gamePanel.style.display = '';
+          }
+          // update state
+          this.players = msg.players || this.players;
+          this.symbols = msg.symbols || this.symbols;
+          this.board = msg.board || this.board;
+          this.turn = msg.turn ?? this.turn;
+          this.ended = Boolean(msg.winner && !msg.winner.draw);
+
+          this.render();
+          return;
+        }
+      }
+
+      handleClose() {
+        turnEl.textContent = 'Disconnected. Attempting to reconnect…';
+        turnEl.className = 'status';
+        this.disableAll();
+      }
+
+      handleError(err) {
+        turnEl.textContent = 'Network error. Trying again…';
+        turnEl.className = 'status';
+      }
+
+      // --- UI & gameplay
+      tryMove(i) {
+        if (this.ended) return;
+        const myTurn = this.turn === this.me;
+        if (!myTurn) return;
+        if (this.board[i] !== null) return;
+        // optimistic disable until server responds
+        this.disableAll();
+        this.sendHost({ type: 'move', i });
+      }
+
+      render() {
+        // board symbols
+        [...boardEl.children].forEach((cell, i) => {
+          const v = this.board[i];
+          cell.textContent = v ? v : '';
+          cell.classList.toggle('x', v === 'X');
+          cell.classList.toggle('o', v === 'O');
+        });
+
+        // winner/draw?
+        if (this.board && this.board.length === 9 && window) {
+          // winning/draw info may be attached in msg.winner; compute draw if not provided
+        }
+
+        // turn message + enablement
+        if (!this.players || this.players.length < 2) {
+          turnEl.textContent = 'Waiting for another player…';
+          turnEl.className = 'status';
+          this.disableAll();
+          return;
+        }
+
+        // Check for winner/draw from last state
+        // A winner object may be present:
+        //   { playerId, symbol, line } or { draw: true }
+        // We infer from board if not present
+        let winnerObj = null;
+        if (this.lastMsgWinner) winnerObj = this.lastMsgWinner;
+
+        // Compute client-side as fallback
+        const winner = this.findWin(this.board);
+        const draw = !winner && this.board.every(v => v !== null);
+
+        if (winner) {
+          const sym = this.board[winner[0]];
+          const mine = sym === this.symbol;
+          turnEl.textContent = mine ? 'You win!' : 'You lose.';
+          turnEl.className = 'status ' + (mine ? 'good' : 'bad');
+          this.disableAll();
+          return;
+        }
+        if (draw) {
+          turnEl.textContent = 'Draw.';
+          turnEl.className = 'status';
+          this.disableAll();
+          return;
+        }
+
+        const myTurn = this.turn === this.me;
+        if (myTurn) {
+          turnEl.textContent = 'Your turn.';
+          turnEl.className = 'status good';
+          this.enableEmpty();
+        } else {
+          const oppSym = this.symbol === 'X' ? 'O' : 'X';
+          turnEl.textContent = `Opponent (${oppSym}) is thinking…`;
+          turnEl.className = 'status';
+          this.disableAll();
+        }
+      }
+
+      findWin(board) {
+        for (const [a,b,c] of LINES) {
+          const v = board[a];
+          if (v && v === board[b] && v === board[c]) return [a,b,c];
+        }
+        return null;
+      }
+
+      enableEmpty() {
+        [...boardEl.children].forEach((cell, i) => {
+          const can = this.board[i] === null;
+          cell.disabled = !can;
+          cell.classList.toggle('enabled', can);
+        });
+      }
+      disableAll() {
+        [...boardEl.children].forEach((cell) => {
+          cell.disabled = true;
+          cell.classList.remove('enabled');
+        });
+      }
+    }
+
+    // Join flow
+    const doJoin = () => {
+      const code = (roomInput.value || '').trim().toUpperCase();
+      if (code.length !== 6) {
+        joinStatus.textContent = 'Room code must be 6 letters.';
+        return;
+      }
+      joinStatus.textContent = 'Connecting…';
+      // create the player instance (auto-connects)
+      const player = new TicTacToePlayer(code);
+      window._player = player; // for console debugging
+      // Lock inputs
+      roomInput.disabled = true;
+      joinBtn.disabled = true;
+    };
+
+    joinBtn.addEventListener('click', doJoin);
+    roomInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doJoin();
+    });
+    roomInput.addEventListener('input', () => {
+      roomInput.value = roomInput.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0,6);
+    });
+  </script>
+</body>
+</html>

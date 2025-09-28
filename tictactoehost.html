@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Tic-Tac-Toe — Host</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --bg: #0f172a;        /* slate-900 */
+      --panel: #111827;     /* gray-900 */
+      --muted: #94a3b8;     /* slate-400 */
+      --text: #e5e7eb;      /* gray-200 */
+      --accent: #22c55e;    /* green-500 */
+      --warn: #f59e0b;      /* amber-500 */
+      --danger: #ef4444;    /* red-500 */
+      --x: #60a5fa;         /* blue-400 */
+      --o: #f472b6;         /* pink-400 */
+      --card: #0b1222;
+    }
+    html, body {
+      margin: 0; padding: 0; height: 100%; background: radial-gradient(1200px 800px at 70% -10%, #1f2937, var(--bg));
+      color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+    .wrap {
+      max-width: 1100px; margin: 40px auto; padding: 24px; display: grid; gap: 24px; grid-template-columns: 360px 1fr;
+    }
+    .card {
+      background: linear-gradient(180deg, #0b1222, #0b1020); border: 1px solid #1f2937; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+      padding: 20px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: .3px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .code {
+      display: inline-flex; align-items: center; gap: 10px; margin-top: 10px;
+      background: #0a1020; border: 1px dashed #334155; padding: 10px 14px; border-radius: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 22px; letter-spacing: 4px;
+    }
+    button.copy {
+      border: 1px solid #334155; background: #0a1226; color: var(--text); padding: 8px 12px; border-radius: 10px; cursor: pointer;
+    }
+    .status { margin-top: 14px; font-size: 15px; }
+    .pill {
+      display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; margin-left: 8px; background: #0b2138; border: 1px solid #1f3b5f; color: #bae6fd;
+    }
+    .players { margin-top: 14px; display: grid; gap: 8px; }
+    .player {
+      display: flex; align-items: center; justify-content: space-between; background: #0a1222; border: 1px solid #1e293b; border-radius: 12px; padding: 10px 12px;
+    }
+    .badge { font-weight: 700; font-size: 14px; padding: 2px 8px; border-radius: 999px; }
+    .x { background: #10223b; color: var(--x); border: 1px solid #1d4ed8; }
+    .o { background: #36152c; color: var(--o); border: 1px solid #a21caf; }
+
+    .board-wrap { display: grid; gap: 16px; grid-template-rows: auto 1fr auto; }
+    .board {
+      margin-top: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+      max-width: 460px;
+    }
+    .cell {
+      position: relative; aspect-ratio: 1/1; border-radius: 16px; border: 1px solid #1f2937; background: #0b1222;
+      display: grid; place-items: center; font-size: 64px; font-weight: 800; letter-spacing: 2px; user-select: none;
+    }
+    .cell.x { color: var(--x); }
+    .cell.o { color: var(--o); }
+    .turn { font-size: 16px; padding: 6px 10px; border: 1px solid #1e293b; background: #0b1222; border-radius: 10px; width: fit-content; }
+    .win { color: var(--accent); }
+    .lose { color: var(--danger); }
+    .draw { color: var(--warn); }
+    .controls { display: flex; gap: 10px; }
+    .btn {
+      border: 1px solid #334155; background: #0a1226; color: var(--text); padding: 10px 14px; border-radius: 10px; cursor: pointer;
+    }
+    .hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
+    @media (max-width: 980px) {
+      .wrap { grid-template-columns: 1fr; }
+      .board { max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <aside class="card">
+      <h1>Tic-Tac-Toe Host</h1>
+      <div class="muted">Share this room code with two players:</div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div id="roomCode" class="code">••••••</div>
+        <button class="copy" id="copyBtn">Copy</button>
+      </div>
+      <div class="hint">Players open <strong>tictactoeplayer.html</strong> on their phone and enter the code.</div>
+
+      <div class="status" id="status">Initializing…</div>
+      <div class="players" id="players"></div>
+
+      <div class="controls" style="margin-top:16px;">
+        <button class="btn" id="resetBtn" disabled>Reset board</button>
+        <button class="btn" id="endBtn" disabled>End game</button>
+      </div>
+    </aside>
+
+    <main class="card board-wrap">
+      <div id="turn" class="turn">Waiting for players…</div>
+      <div id="board" class="board" aria-label="Board"></div>
+      <div id="result" class="turn"></div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { JillBagHost } from 'https://elan-r.github.io/JillBag/jillBag.js';
+
+    // --- UI helpers
+    const $ = (sel) => document.querySelector(sel);
+    const roomCodeEl = $('#roomCode');
+    const statusEl = $('#status');
+    const playersEl = $('#players');
+    const boardEl = $('#board');
+    const turnEl = $('#turn');
+    const resultEl = $('#result');
+    const copyBtn = $('#copyBtn');
+    const resetBtn = $('#resetBtn');
+    const endBtn = $('#endBtn');
+
+    const LINES = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    class TicTacToeHost extends JillBagHost {
+      constructor() {
+        super();
+        // game state
+        this.players = [];                // [playerIdX, playerIdO]
+        this.symbolOf = new Map();        // id -> 'X' | 'O'
+        this.board = Array(9).fill(null); // 'X' | 'O' | null
+        this.turn = null;                 // playerId whose turn it is
+        this.winner = null;               // { playerId, symbol, line } | null
+        this.started = false;
+
+        // render empty board
+        boardEl.innerHTML = '';
+        for (let i = 0; i < 9; i++) {
+          const div = document.createElement('div');
+          div.className = 'cell';
+          div.textContent = '';
+          boardEl.appendChild(div);
+        }
+
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(this.hostId);
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => (copyBtn.textContent = 'Copy'), 1200);
+          } catch {}
+        });
+
+        resetBtn.addEventListener('click', () => this.resetBoard());
+        endBtn.addEventListener('click', () => this.endGame());
+      }
+
+      handlePeerReady(myId) {
+        roomCodeEl.textContent = this.hostId;
+        statusEl.textContent = 'Waiting for players to join… (0/2)';
+        this.renderPlayers();
+      }
+
+      handleOpen(playerId) {
+        // If already 2 players, politely reject extra connections.
+        if (this.players.length >= 2) {
+          this.send(playerId, { type: 'reject', reason: 'Room full' });
+          // Give a moment to deliver the message, then close.
+          setTimeout(() => this.close(playerId), 300);
+          return;
+        }
+
+        // Accept player
+        this.players.push(playerId);
+        const sym = this.players.length === 1 ? 'X' : 'O';
+        this.symbolOf.set(playerId, sym);
+
+        statusEl.textContent = `Waiting for players to join… (${this.players.length}/2)`;
+        this.renderPlayers();
+
+        if (this.players.length === 2) this.startGame();
+      }
+
+      handleData(playerId, msg) {
+        if (!this.started || this.winner) return;
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'move') {
+          const i = msg.i;
+          if (playerId !== this.turn) return;        // not your turn
+          if (!(i >= 0 && i < 9)) return;
+          if (this.board[i] !== null) return;
+
+          const symbol = this.symbolOf.get(playerId);
+          this.board[i] = symbol;
+
+          // check win/draw
+          const win = this.checkWin();
+          if (win) {
+            this.winner = { playerId, symbol, line: win };
+            this.started = false;
+          } else if (this.board.every(v => v !== null)) {
+            this.winner = { playerId: null, symbol: null, line: null, draw: true };
+            this.started = false;
+          } else {
+            // switch turn
+            const other = this.players.find(p => p !== playerId);
+            this.turn = other;
+          }
+          this.updateUI();
+          this.broadcastState();
+        }
+      }
+
+      handleClose(playerId) {
+        // Remove from lobby/players
+        this.players = this.players.filter(p => p !== playerId);
+        this.symbolOf.delete(playerId);
+
+        if (this.started) {
+          statusEl.innerHTML = `<span class="pill">Player left</span> Waiting for players…`;
+        } else {
+          statusEl.textContent = `Waiting for players to join… (${this.players.length}/2)`;
+        }
+
+        // End current game (board locked) and wait for a new second player
+        this.started = false;
+        this.turn = null;
+        this.winner = null;
+        this.updateUI();
+        this.renderPlayers();
+        // Notify remaining player, if any
+        for (const p of this.players) {
+          this.send(p, { type: 'abort', reason: 'player-left' });
+        }
+      }
+
+      // --- game lifecycle
+      startGame() {
+        this.board = Array(9).fill(null);
+        this.turn = this.players[0]; // X goes first
+        this.winner = null;
+        this.started = true;
+
+        // Send "start" message with seat + symbol
+        for (const p of this.players) {
+          this.send(p, {
+            type: 'start',
+            you: p,
+            players: this.players,
+            symbols: Object.fromEntries(this.symbolOf),
+            board: this.board,
+            turn: this.turn
+          });
+        }
+        this.updateUI();
+        statusEl.innerHTML = `<span class="pill">Game started</span>`;
+        resetBtn.disabled = false;
+        endBtn.disabled = false;
+      }
+
+      resetBoard() {
+        if (this.players.length < 2) return;
+        this.board = Array(9).fill(null);
+        this.turn = this.players[0];
+        this.winner = null;
+        this.started = true;
+        this.updateUI();
+        this.broadcastState();
+      }
+
+      endGame() {
+        this.started = false;
+        this.updateUI();
+        for (const p of this.players) this.send(p, { type: 'end' });
+        statusEl.innerHTML = `<span class="pill">Game ended</span> Waiting for players…`;
+      }
+
+      // --- helpers
+      checkWin() {
+        for (const [a,b,c] of LINES) {
+          const v = this.board[a];
+          if (v && v === this.board[b] && v === this.board[c]) return [a,b,c];
+        }
+        return null;
+      }
+
+      broadcastState() {
+        const payload = {
+          type: 'state',
+          players: this.players,
+          symbols: Object.fromEntries(this.symbolOf),
+          board: this.board,
+          turn: this.turn,
+          winner: this.winner || null
+        };
+        for (const p of this.players) this.send(p, payload);
+      }
+
+      renderPlayers() {
+        playersEl.innerHTML = '';
+        for (const p of this.players) {
+          const sym = this.symbolOf.get(p) || (this.players[0] === p ? 'X' : 'O');
+          const div = document.createElement('div');
+          div.className = 'player';
+          const short = p.slice(0, 6).toUpperCase();
+          div.innerHTML = `
+            <div><strong>${short}</strong> <span class="muted">(${p})</span></div>
+            <div class="badge ${sym.toLowerCase()}">${sym}</div>
+          `;
+          playersEl.appendChild(div);
+        }
+      }
+
+      updateUI() {
+        // Update board cells (display only)
+        [...boardEl.children].forEach((cell, i) => {
+          const v = this.board[i];
+          cell.textContent = v ? v : '';
+          cell.classList.toggle('x', v === 'X');
+          cell.classList.toggle('o', v === 'O');
+        });
+
+        // Turn / result label
+        if (this.winner?.draw) {
+          turnEl.textContent = 'Draw';
+          turnEl.className = 'turn draw';
+          resultEl.textContent = '';
+          return;
+        }
+        if (this.winner) {
+          const sym = this.winner.symbol;
+          const short = (this.winner.playerId || '').slice(0, 6).toUpperCase();
+          turnEl.textContent = `Winner: ${sym} (${short})`;
+          turnEl.className = 'turn win';
+          resultEl.textContent = '';
+          return;
+        }
+        if (!this.started) {
+          turnEl.textContent = 'Waiting for players…';
+          turnEl.className = 'turn';
+          resultEl.textContent = '';
+          return;
+        }
+        const short = (this.turn || '').slice(0, 6).toUpperCase();
+        const sym = this.symbolOf.get(this.turn);
+        turnEl.textContent = `Turn: ${sym} (${short})`;
+        turnEl.className = 'turn';
+        resultEl.textContent = '';
+      }
+    }
+
+    // Boot
+    const host = new TicTacToeHost();
+    window._host = host; // for quick console debugging
+  </script>
+</body>
+</html>
